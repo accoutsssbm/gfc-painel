@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Sotreq GFC | Parque pelo Forecast</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <style>
 :root{--cat-yellow:#FFCD11;--ink:#15171A;--bg:#F2F2F0;--line:#E6E6E2;--muted:#6B6E73;--radius:10px;--yl-soft:#FFF3C2;}
 *{box-sizing:border-box}
@@ -37,6 +39,9 @@ tr.tot td{font-weight:700;background:var(--yl-soft)}
 .kpi span{font-size:.72rem;color:var(--muted);text-transform:uppercase}
 .muted{color:var(--muted)}
 td input.tat{width:70px;padding:4px 6px}
+textarea{width:100%;min-height:110px;font-family:monospace;font-size:.75rem;border:1px solid #CFCFCB;border-radius:7px;padding:8px}
+.tag{display:inline-block;font-size:.68rem;padding:1px 6px;border-radius:5px;background:#EEE;color:#444}
+.tag.imp{background:#FEE3A0}
 #log{font-family:monospace;font-size:.75rem;white-space:pre-wrap;color:var(--muted)}
 </style>
 </head>
@@ -65,8 +70,20 @@ td input.tat{width:70px;padding:4px 6px}
   <div class="status" id="stBase">Base não carregada.</div>
 </div>
 
+<div class="section" id="secCusto" style="display:none">
+  <h2>3. TAT e custos dos componentes (importação)</h2>
+  <p class="hint">Importa TAT (Tempo de reforma), N/P, Valor novo e Valor reformado de uma vez. Aceita .xlsx/.csv/.txt ou a tabela copiada do Excel e colada abaixo, com cabeçalho: Componente | N/P | Valor Novo | Valor reformado | Tempo de reforma. Colunas Cliente e Modelo são opcionais; sem elas, vale para o modelo escolhido em "Aplicar ao modelo". Linhas de N/P remanufaturado (ex.: 20R-6359) logo abaixo do componente são lidas como valor do remanufaturado. Casamento pelo nome do componente, sem diferenciar maiúsculas e acentos.</p>
+  <div class="row" style="margin-bottom:8px">
+    <label class="fg"><span style="font-size:.7rem;font-weight:700;color:var(--muted);text-transform:uppercase">Arquivo</span><input type="file" id="fCusto" accept=".xlsx,.xls,.csv,.txt"></label>
+    <div class="fg"><label>Aplicar ao modelo</label><select id="impModelo"></select></div>
+    <button class="primary" onclick="importarColado()">Importar tabela colada</button>
+  </div>
+  <textarea id="txtCusto" placeholder="Cole aqui a tabela (Componente, N/P, Valor Novo, Valor reformado, Tempo de reforma)"></textarea>
+  <div class="status" id="stCusto">Nenhuma tabela importada. Sem importação, vale o TAT da aba Parametros ou o TAT padrão.</div>
+</div>
+
 <div class="section" id="secParam" style="display:none">
-  <h2>3. Parâmetros</h2>
+  <h2>4. Parâmetros e cálculo</h2>
   <div class="row" style="margin-bottom:12px">
     <div class="fg"><label>Cliente</label><select id="selCli" onchange="filtrar()"></select></div>
     <div class="fg"><label>Modelo</label><select id="selMod" onchange="filtrar()"></select></div>
@@ -77,15 +94,15 @@ td input.tat{width:70px;padding:4px 6px}
     <button onclick="aplicarTatTodos()">Aplicar TAT a todos do filtro</button>
     <button class="primary" id="btnCalc" onclick="calcular()">Calcular parque</button>
   </div>
-  <div class="wrap"><table id="tabParam"><thead><tr><th>Cliente</th><th>Modelo</th><th>Componente</th><th class="n">Linhas</th><th class="n">Trocas no horizonte</th><th class="n">Vida (h)</th><th class="n">TAT (dias)</th><th>Weibull usado</th><th class="n">β</th><th class="n">η (h)</th><th class="n">Falhas</th></tr></thead><tbody></tbody></table></div>
+  <div class="wrap"><table id="tabParam"><thead><tr><th>Cliente</th><th>Modelo</th><th>Componente</th><th class="n">Linhas</th><th class="n">Trocas no horizonte</th><th class="n">Vida (h)</th><th class="n">TAT (dias)</th><th>Origem TAT</th><th>N/P</th><th class="n">Valor novo</th><th class="n">Valor reformado</th><th>Weibull usado</th><th class="n">β</th><th class="n">η (h)</th><th class="n">Falhas</th></tr></thead><tbody></tbody></table></div>
   <div id="log"></div>
 </div>
 
 <div class="section" id="secRes" style="display:none">
-  <h2>4. Parque necessário</h2>
+  <h2>5. Parque necessário</h2>
   <div class="kpis" id="kpis"></div>
   <div class="row" style="margin-bottom:10px"><button class="primary" onclick="exportar()">Baixar resultado em Excel</button></div>
-  <div class="wrap"><table id="tabRes"><thead><tr><th>Cliente</th><th>Modelo</th><th>Componente</th><th class="n">Trocas</th><th class="n">TAT</th><th class="n">Parque ciclo</th><th class="n">Segurança</th><th class="n">Parque total</th><th class="n">Falhas antes da data (esp.)</th><th>Weibull</th></tr></thead><tbody></tbody></table></div>
+  <div class="wrap"><table id="tabRes"><thead><tr><th>Cliente</th><th>Modelo</th><th>Componente</th><th class="n">Trocas</th><th class="n">TAT</th><th class="n">Parque ciclo</th><th class="n">Segurança</th><th class="n">Parque total</th><th class="n">Falhas antes da data (esp.)</th><th class="n">Investimento parque (novo)</th><th class="n">Reformas no horizonte</th><th>Weibull</th></tr></thead><tbody></tbody></table></div>
   <h2 style="margin-top:18px">Parque por ano</h2>
   <p class="hint">Trocas = eventos no ano. Ciclo = pico de unidades fora ao mesmo tempo no ano pelo cronograma. Com falhas = mesmo pico no NS escolhido, com antecipação por falha.</p>
   <div class="wrap"><table id="tabAno"><thead></thead><tbody></tbody></table></div>
@@ -94,28 +111,36 @@ td input.tat{width:70px;padding:4px 6px}
 <script>
 // ---------- funções copiadas do painel (index.html), sem alteração de cálculo ----------
 function normalize(t){if(!t)return"";let c=String(t).normalize("NFD").replace(/[̀-ͯ]/g,"").toUpperCase().trim();if(c.includes("(")&&c.includes(")")){const m=c.match(/\(([^)]+)\)/);if(m)c=m[1].trim();}return c.replace(/\s+/g,' ');}
-function nk(t){return String(t==null?'':t).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/\s+/g,' ').trim();}
-function pkey(s,f,c){return normalize(s)+'|'+normalize(f)+'|'+normalize(c);}
+function nk(t){return String(t==null?'':t).normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase().replace(/\s+/g,' ').trim();}
 function addDays(d,n){let x=new Date(d);x.setDate(x.getDate()+n);return x;}
 function gamma(z){const g=7,c=[0.99999999999980993,676.5203681218851,-1259.1392167224028,771.32342877765313,-176.61502916214059,12.507343278686905,-0.13857109526572012,9.9843695780195716e-6,1.5056327351493116e-7];if(z<0.5)return Math.PI/(Math.sin(Math.PI*z)*gamma(1-z));z-=1;let x=c[0];for(let i=1;i<g+2;i++)x+=c[i]/(z+i);const t=z+g+0.5;return Math.sqrt(2*Math.PI)*Math.pow(t,z+0.5)*Math.exp(-t)*x;}
 function weibF(h,b,e){if(!b||!e||h<=0)return 0;return 1-Math.exp(-Math.pow(h/e,b));}
 function bLife(p,b,e){return e*Math.pow(-Math.log(1-p),1/b);}
 function fitWeibull(records){const n=records.length;const fails=records.filter(d=>d.falha).sort((a,b)=>a.horas-b.horas);if(fails.length<2)return null;let xL=[],yL=[];fails.forEach((d,i)=>{let r=(i+0.7)/(n+0.4);xL.push(Math.log(d.horas));yL.push(Math.log(-Math.log(1-r)));});let nR=xL.length,sX=0,sY=0,sXY=0,sXX=0;for(let i=0;i<nR;i++){sX+=xL[i];sY+=yL[i];sXY+=xL[i]*yL[i];sXX+=xL[i]*xL[i];}const beta=(nR*sXY-sX*sY)/(nR*sXX-sX*sX);const eta=Math.exp(-((sY-beta*sX)/nR)/beta);if(!isFinite(beta)||!isFinite(eta)||beta<=0||eta<=0)return null;return{beta,eta,b10:bLife(0.10,beta,eta),b50:bLife(0.50,beta,eta),mttf:eta*gamma(1+1/beta),n,nFail:fails.length};}
 function calcularKMensalDetalhado(lista,leadMeses){let fx={},ms=new Set();lista.forEach(d=>{let mS=d.toISOString().slice(0,7);fx[mS]=(fx[mS]||0)-1;ms.add(mS);let dR=new Date(d);dR.setMonth(dR.getMonth()+leadMeses);let mE=dR.toISOString().slice(0,7);fx[mE]=(fx[mE]||0)+1;ms.add(mE);});let sd=0,mn=0;const porAno={};Array.from(ms).sort().forEach(m=>{sd+=(fx[m]||0);if(sd<mn)mn=sd;const ano=m.slice(0,4);if(!(ano in porAno)||sd<porAno[ano])porAno[ano]=sd;});const anos={};Object.keys(porAno).forEach(a=>anos[a]=Math.max(0,-porAno[a]));return{K:Math.abs(mn),anos};}
-// Mesma lógica do simularSeguranca do painel. Única diferença: cada troca tem o seu
-// próprio ponto de partida (início da vida do componente) em vez de "hoje",
-// porque a data vem do forecast e as trocas seguintes começam na troca anterior.
-function simularSeguranca(janelas,beta,eta,ns,nSim,leadMeses){if(!beta||!eta)return null;const det=calcularKMensalDetalhado(janelas.map(j=>j.DATA_TROCA),leadMeses);const params=janelas.map(j=>{const Fn=weibF(j.VIDA,beta,eta);const Fp=weibF(Math.max(j.HOR_PLANEJADO,j.VIDA),beta,eta);const pc=Fn>=0.999999?1:Math.max(0,(Fp-Fn)/(1-Fn));j.RISCO=pc;return{Fn,Fp,pc,hNow:j.VIDA,dPlan:j.DATA_TROCA,ini:j.INICIO,media:j.MEDIA};});const kSim=[],needAnoSim={},falhasAnoSim={};
-for(let s=0;s<nSim;s++){const fAno={};const datas=params.map(pr=>{if(pr.pc>0&&Math.random()<pr.pc){const U=Math.random();const Fs=pr.Fn+U*(pr.Fp-pr.Fn);let hF=eta*Math.pow(-Math.log(1-Math.min(Fs,0.999999)),1/beta);if(hF<pr.hNow)hF=pr.hNow;const dias=Math.max(0,(hF-pr.hNow)/pr.media);let dF=addDays(pr.ini,dias);if(dF>pr.dPlan)dF=new Date(pr.dPlan);const a=dF.getFullYear();fAno[a]=(fAno[a]||0)+1;return dF;}return pr.dPlan;});const r=calcularKMensalDetalhado(datas,leadMeses);kSim.push(r.K);Object.keys(r.anos).forEach(a=>{(needAnoSim[a]=needAnoSim[a]||[]).push(r.anos[a]);});Object.keys(fAno).forEach(a=>{(falhasAnoSim[a]=falhasAnoSim[a]||[]).push(fAno[a]);});}
-const pct=(arr,q,n)=>{const full=arr.slice();while(full.length<n)full.push(0);full.sort((x,y)=>x-y);return full[Math.min(full.length-1,Math.max(0,Math.ceil(q*full.length)-1))]||0;};
+// Mesma lógica do simularSeguranca do painel. Diferenças: (1) cada troca parte do início
+// da vida do componente (leitura do horímetro na 1ª troca, troca anterior nas seguintes);
+// (2) o coletor "col" só registra, em cada cenário, as unidades fora e as falhas por mês.
+function simularSeguranca(janelas,beta,eta,ns,nSim,leadMeses,col){if(!beta||!eta)return null;const det=calcularKMensalDetalhado(janelas.map(j=>j.DATA_TROCA),leadMeses);const params=janelas.map(j=>{const Fn=weibF(j.VIDA,beta,eta);const Fp=weibF(Math.max(j.HOR_PLANEJADO,j.VIDA),beta,eta);const pc=Fn>=0.999999?1:Math.max(0,(Fp-Fn)/(1-Fn));j.RISCO=pc;return{Fn,Fp,pc,hNow:j.VIDA,dPlan:j.DATA_TROCA,ini:j.INICIO,media:j.MEDIA};});const kSim=[],needAnoSim={},falhasAnoSim={};
+for(let s=0;s<nSim;s++){const fAno={};const fl=[];const datas=params.map(pr=>{if(pr.pc>0&&Math.random()<pr.pc){const U=Math.random();const Fs=pr.Fn+U*(pr.Fp-pr.Fn);let hF=eta*Math.pow(-Math.log(1-Math.min(Fs,0.999999)),1/beta);if(hF<pr.hNow)hF=pr.hNow;const dias=Math.max(0,(hF-pr.hNow)/pr.media);let dF=addDays(pr.ini,dias);if(dF>pr.dPlan)dF=new Date(pr.dPlan);const a=dF.getFullYear();fAno[a]=(fAno[a]||0)+1;fl.push(dF);return dF;}return pr.dPlan;});if(col)col.add(datas,fl);const r=calcularKMensalDetalhado(datas,leadMeses);kSim.push(r.K);Object.keys(r.anos).forEach(a=>{(needAnoSim[a]=needAnoSim[a]||[]).push(r.anos[a]);});Object.keys(fAno).forEach(a=>{(falhasAnoSim[a]=falhasAnoSim[a]||[]).push(fAno[a]);});}
 const anos={};[...new Set([...Object.keys(det.anos),...Object.keys(needAnoSim)])].sort().forEach(a=>{const arr=needAnoSim[a]||[];const fa=falhasAnoSim[a]||[];const base=det.anos[a]||0;const pico=Math.max(base,pct(arr,ns,nSim));anos[a]={base,pico,seg:pico-base,falhasEsp:fa.reduce((x,y)=>x+y,0)/nSim};});
 const picoK=Math.max(det.K,pct(kSim,ns,nSim));const segTot=picoK-det.K;const falhasTot=Object.values(falhasAnoSim).reduce((t,arr)=>t+arr.reduce((x,y)=>x+y,0),0)/nSim;return{kDet:det.K,ns,anos,total:{base:det.K,pico:picoK,seg:segTot,falhasEsp:falhasTot}};}
+function pct(arr,q,n){const full=Array.from(arr);while(full.length<n)full.push(0);full.sort((x,y)=>x-y);return full[Math.min(full.length-1,Math.max(0,Math.ceil(q*full.length)-1))]||0;}
+
+// ---------- série mensal (mesma regra de mês e de retorno do cálculo de K) ----------
+function mIso(d){return d.toISOString().slice(0,7);}
+function retornoDe(d,lead){const r=new Date(d);r.setMonth(r.getMonth()+lead);return r;}
+function mesesEntre(a,b){const out=[];let y=+a.slice(0,4),m=+a.slice(5,7);while(true){const k=y+'-'+String(m).padStart(2,'0');out.push(k);if(k>=b)break;m++;if(m>12){m=1;y++;}}return out;}
+function serieFora(datas,lead,idx,n){const fx=new Int32Array(n);datas.forEach(d=>{const i=idx[mIso(d)],j=idx[mIso(retornoDe(d,lead))];if(i!==undefined)fx[i]--;if(j!==undefined)fx[j]++;});const out=new Int32Array(n);let sd=0;for(let t=0;t<n;t++){sd+=fx[t];out[t]=-sd;}return out;}
+function Coletor(R,idx,lead){this.R=R;this.idx=idx;this.lead=lead;this.n=R.length;this.fora=R.map(()=>[]);this.falhas=new Float64Array(this.n);this.pFalha=new Float64Array(this.n);this.nSim=0;}
+Coletor.prototype.add=function(datas,fl){const s=serieFora(datas,this.lead,this.idx,this.n);for(let t=0;t<this.n;t++)this.fora[t].push(s[t]);const vistos=new Set();fl.forEach(d=>{const i=this.idx[mIso(d)];if(i!==undefined){this.falhas[i]++;vistos.add(i);}});vistos.forEach(i=>this.pFalha[i]++);this.nSim++;};
 
 // ---------- leitura ----------
 const LS_TOKEN='gfc_chave_acesso',LS_CACHE='gfc_base_cache';
 const GH={owner:'accoutsssbm',repo:'gfc-dados',branch:'main',hist:'dados/historico.json'};
-let histData=[],linhas=[],tatArq={},grupos=[],resultados=[],trocasOut=[];
+let histData=[],linhas=[],custoArq=[],custoImp=[],grupos=[],resultados=[],calcInfo=null;
 function num(v){if(typeof v==='number')return v;let s=String(v==null?'':v).trim();if(!s||s==='-')return NaN;if(/,\d+$/.test(s))s=s.replace(/\./g,'').replace(',','.');const p=parseFloat(s.replace(/[^\d.-]/g,''));return p;}
+function dinheiro(v){if(typeof v==='number')return v;let s=String(v==null?'':v).replace(/R\$/gi,'').replace(/\s/g,'').trim();if(!s||/^-+$/.test(s))return NaN;if(s.includes(','))s=s.replace(/\./g,'').replace(',','.');else if(/^\d{1,3}(\.\d{3})+$/.test(s))s=s.replace(/\./g,'');return parseFloat(s);}
 function data(v){if(v instanceof Date&&!isNaN(v))return new Date(v.getFullYear(),v.getMonth(),v.getDate(),12);if(typeof v==='number'){const d=new Date(Math.round((v-25569)*864e5));return new Date(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate(),12);}const s=String(v==null?'':v).trim();const m=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);if(m)return new Date(+m[3],+m[2]-1,+m[1],12);const d=new Date(s);return isNaN(d)?null:new Date(d.getFullYear(),d.getMonth(),d.getDate(),12);}
 function serial(v){if(typeof v==='number')return v;const d=data(v);return d?Math.round((Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/864e5)+25569):NaN;}
 function deSerial(n){const d=new Date(Math.round((Math.floor(n)-25569)*864e5));return new Date(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate(),12);}
@@ -124,22 +149,43 @@ function processHist(rows){histData=rows.map(r=>{const k=Object.keys(r);const cH
 st('stHist','Histórico carregado: '+histData.length.toLocaleString('pt-BR')+' registros.','ok');if(linhas.length)montarGrupos();}
 function histDoCache(){try{const c=JSON.parse(localStorage.getItem(LS_CACHE)||'null');if(c&&c.hist){processHist(c.hist);return;}}catch(e){}st('stHist','Não há base salva do painel neste navegador. Use "Buscar online" ou o arquivo.','err');}
 async function histOnline(){let chave=localStorage.getItem(LS_TOKEN);if(!chave)chave=prompt('Cole a chave de acesso do painel:');if(!chave)return;st('stHist','Buscando...');try{const r=await fetch('https://api.github.com/repos/'+GH.owner+'/'+GH.repo+'/contents/'+GH.hist+'?ref='+GH.branch,{headers:{'Authorization':'Bearer '+chave,'Accept':'application/vnd.github.raw','X-GitHub-Api-Version':'2022-11-28'}});if(!r.ok)throw new Error('HTTP '+r.status);processHist(await r.json());}catch(e){st('stHist','Não foi possível buscar online ('+e.message+'). Use o arquivo.','err');}}
-function lerArquivo(f,cb){const rd=new FileReader();rd.onload=ev=>{if(f.name.toLowerCase().endsWith('.json')){cb(JSON.parse(new TextDecoder().decode(ev.target.result)),null);return;}cb(null,XLSX.read(new Uint8Array(ev.target.result),{type:'array'}));};rd.readAsArrayBuffer(f);}
+function lerArquivo(f,cb){const rd=new FileReader();rd.onload=ev=>{const nome=f.name.toLowerCase();if(nome.endsWith('.json')){cb(JSON.parse(new TextDecoder().decode(ev.target.result)),null);return;}if(nome.endsWith('.txt')){cb(null,null,new TextDecoder().decode(ev.target.result));return;}cb(null,XLSX.read(new Uint8Array(ev.target.result),{type:'array'}));};rd.readAsArrayBuffer(f);}
 function linhasDaAba(ws,testa){const raw=XLSX.utils.sheet_to_json(ws,{header:1,defval:null,raw:true});let h=-1;for(let i=0;i<Math.min(raw.length,30);i++){if(testa((raw[i]||[]).map(normalize))){h=i;break;}}if(h<0)return null;const hdr=raw[h].map((x,i)=>x==null?'COL_'+i:String(x));const out=[];for(let i=h+1;i<raw.length;i++){const r=raw[i];if(!r||r.every(c=>c==null||String(c).trim()===''))continue;const o={};hdr.forEach((k,j)=>o[k]=r[j]);out.push(o);}return out;}
 document.getElementById('fHist').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;lerArquivo(f,(json,wb)=>{if(json){processHist(json);return;}const rows=linhasDaAba(wb.Sheets[wb.SheetNames[0]],c=>c.includes('COMPONENTE')&&c.some(x=>x.includes('MOTIVO')));if(!rows){st('stHist','Não achei o cabeçalho do histórico (Componente / Motivo).','err');return;}processHist(rows);});});
 document.getElementById('fBase').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;lerArquivo(f,(json,wb)=>{if(!wb){st('stBase','Envie o .xlsx de entrada.','err');return;}
 let rows=null;for(const n of wb.SheetNames){rows=linhasDaAba(wb.Sheets[n],c=>c.includes('TAG')&&c.some(x=>x.includes('DATA USADA')));if(rows)break;}
 if(!rows){st('stBase','Não achei a aba com as colunas TAG e DATA USADA NA PROJEÇÃO.','err');return;}
-const k=Object.keys(rows[0]);const nh=x=>String(x).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/\s+/g,' ').trim();const col=f=>k.find(x=>f(nh(x)));
+const k=Object.keys(rows[0]);const col=f=>k.find(x=>f(nk(x)));
 const cT=col(x=>x==='TAG'),cC=col(x=>x.startsWith('COMPONENTE')),cH=col(x=>x.includes('HORAS ATUAIS')),cV=col(x=>x==='VIDA (H)'||x.startsWith('VIDA')),cD=col(x=>x.includes('DATA USADA')),cCli=col(x=>x==='CLIENTE'),cMod=col(x=>x==='MODELO'),cHd=col(x=>x.includes('HORAS OPERADAS')),cL=col(x=>x.includes('DATA DE LEITURA')),cFr=col(x=>x==='FROTA');
 const falta=[['TAG',cT],['Componente',cC],['Horas atuais',cH],['Vida (h)',cV],['DATA USADA',cD],['Cliente',cCli],['Modelo',cMod],['Horas operadas por dia',cHd],['Data de leitura',cL]].filter(x=>!x[1]).map(x=>x[0]);
 if(falta.length){st('stBase','Colunas não encontradas: '+falta.join(', '),'err');return;}
 const erros=[];linhas=[];rows.forEach((r,i)=>{const o={tag:String(r[cT]).trim(),comp:String(r[cC]).trim(),horas:num(r[cH]),vida:num(r[cV]),data:data(r[cD]),serial:serial(r[cD]),cliente:String(r[cCli]||'').trim(),modelo:String(r[cMod]||'').trim(),hd:num(r[cHd]),leitura:data(r[cL]),frota:cFr?String(r[cFr]||''):''};
 if(!o.tag||!o.comp)return;const p=[];if(!(o.vida>0))p.push('Vida');if(!o.data)p.push('DATA USADA');if(!(o.hd>0))p.push('Horas/dia');if(!o.leitura)p.push('Data de leitura');if(!o.cliente)p.push('Cliente');if(!o.modelo)p.push('Modelo');if(isNaN(o.horas))o.horas=0;
 if(p.length){erros.push('linha '+(i+2)+': '+p.join(', '));return;}linhas.push(o);});
-tatArq={};const ps=wb.Sheets['Parametros'];if(ps){XLSX.utils.sheet_to_json(ps,{defval:null}).forEach(r=>{const kk=Object.keys(r);const g=f=>kk.find(x=>f(String(x).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().trim()));const t=num(r[g(x=>x.startsWith('TAT')||x.includes('LEAD'))]);if(t>0)tatArq[[r[g(x=>x==='CLIENTE')],r[g(x=>x==='MODELO')],r[g(x=>x==='COMPONENTE')]].map(nk).join('|')]=t;});}
-st('stBase','Base carregada: '+linhas.length.toLocaleString('pt-BR')+' linhas'+(erros.length?' · <span class="err">'+erros.length+' linhas ignoradas ('+erros.slice(0,5).join('; ')+(erros.length>5?'…':'')+')</span>':'')+' · TAT da aba Parametros: '+Object.keys(tatArq).length+' componentes.','ok');
+custoArq=[];const ps=wb.Sheets['Parametros'];if(ps)custoArq=lerTabelaCustos(XLSX.utils.sheet_to_json(ps,{header:1,defval:null,raw:true}));
+grupos=[];
+st('stBase','Base carregada: '+linhas.length.toLocaleString('pt-BR')+' linhas'+(erros.length?' · <span class="err">'+erros.length+' linhas ignoradas ('+erros.slice(0,5).join('; ')+(erros.length>5?'…':'')+')</span>':'')+' · aba Parametros: '+custoArq.filter(c=>c.tat>0).length+' TATs'+(custoArq.some(c=>c.vNovo>0)?', '+custoArq.filter(c=>c.vNovo>0).length+' valores':'')+'.','ok');
 montarGrupos();});});
+
+// ---------- TAT e custos ----------
+// Lê uma tabela (matriz de células) com cabeçalho na linha que tem "Componente".
+// Linha cujo 1º campo é um N/P remanufaturado (ex.: 20R-6359, 0R-8197) é anexada ao componente de cima.
+function lerTabelaCustos(aoa){let h=-1;for(let i=0;i<Math.min(aoa.length,30);i++){if((aoa[i]||[]).some(c=>nk(c).startsWith('COMPONENTE'))){h=i;break;}}if(h<0)return[];
+const hdr=aoa[h].map(nk);const ix=f=>hdr.findIndex(f);
+const iC=ix(x=>x.startsWith('COMPONENTE')),iNP=ix(x=>x==='N/P'||x==='NP'||x.startsWith('PART')||x==='PN'),iVN=ix(x=>x.includes('VALOR NOVO')||x==='NOVO'),iVR=ix(x=>x.includes('REFORMAD')||x.includes('VALOR REFORMA')),iT=ix(x=>x.startsWith('TAT')||x.includes('TEMPO DE REFORMA')||x.includes('LEAD')),iM=ix(x=>x==='MODELO'),iCl=ix(x=>x==='CLIENTE');
+const out=[];for(let i=h+1;i<aoa.length;i++){const r=aoa[i]||[];const c0=String(r[iC]==null?'':r[iC]).trim();if(!c0&&r.every(x=>x==null||String(x).trim()===''))continue;
+if(/^\d{1,2}R-?\d/i.test(c0)&&out.length){const prev=out[out.length-1];prev.npReman=c0;const v=r.slice(iC+1).map(dinheiro).find(x=>isFinite(x)&&x>0);if(v)prev.vReman=v;continue;}
+if(!c0)continue;const it={comp:c0,np:iNP>=0&&r[iNP]!=null?String(r[iNP]).trim():'',vNovo:iVN>=0?dinheiro(r[iVN]):NaN,vRef:iVR>=0?dinheiro(r[iVR]):NaN,tat:iT>=0?num(r[iT]):NaN,modelo:iM>=0&&r[iM]?String(r[iM]).trim():'',cliente:iCl>=0&&r[iCl]?String(r[iCl]).trim():''};out.push(it);}return out;}
+function textoParaTabela(t){const ls=String(t).replace(/\r/g,'').split('\n').filter(l=>l.trim()!=='');const sep=ls.some(l=>l.includes('\t'))?'\t':(ls.some(l=>l.includes(';'))?';':',');return ls.map(l=>l.split(sep));}
+function casaCusto(it,g,modeloAlvo){if(nk(it.comp)!==nk(g.comp))return false;const mod=it.modelo||modeloAlvo;if(mod&&mod!=='T'&&nk(mod)!==nk(g.modelo))return false;if(it.cliente&&nk(it.cliente)!==nk(g.cliente))return false;return true;}
+function aplicarItem(g,it,fonte){if(it.tat>0){g.tat=it.tat;g.tatFonte=fonte;}if(it.np)g.np=it.np;if(it.vNovo>0)g.vNovo=it.vNovo;if(it.vRef>0)g.vRef=it.vRef;if(it.npReman)g.npReman=it.npReman;if(it.vReman>0)g.vReman=it.vReman;}
+function importarCustos(lista,origem){if(!lista.length){st('stCusto','Não achei o cabeçalho com "Componente" na tabela.','err');return;}const alvo=document.getElementById('impModelo').value;
+const usados=new Set();let nG=0;grupos.forEach(g=>{let ok=false;lista.forEach((it,i)=>{if(casaCusto(it,g,alvo)){aplicarItem(g,it,'Importado');usados.add(i);ok=true;}});if(ok)nG++;});
+custoImp=custoImp.concat(lista.map(it=>Object.assign({},it,{modelo:it.modelo||(alvo==='T'?'':alvo)})));
+const sem=lista.filter((it,i)=>!usados.has(i)).map(it=>it.comp);const escopo=grupos.filter(g=>alvo==='T'||g.modelo===alvo);const faltam=escopo.filter(g=>g.tatFonte!=='Importado').map(g=>g.comp);
+st('stCusto','Importado de '+origem+': '+lista.length+' linhas da tabela, '+nG+' componentes atualizados'+(alvo!=='T'?' no modelo '+alvo:'')+'.'+(sem.length?'<br><span class="err">Sem correspondência na base ('+sem.length+'):</span> '+sem.join(' · '):'')+(faltam.length?'<br><span class="muted">Componentes do modelo sem TAT importado ('+faltam.length+'): '+faltam.join(' · ')+'</span>':''),sem.length?'':'ok');filtrar();}
+document.getElementById('fCusto').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;lerArquivo(f,(json,wb,txt)=>{let aoa;if(txt!=null)aoa=textoParaTabela(txt);else{let ws=null;for(const n of wb.SheetNames){const a=XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,defval:null,raw:true});if(a.slice(0,30).some(r=>(r||[]).some(c=>nk(c).startsWith('COMPONENTE')))){aoa=a;break;}}}importarCustos(lerTabelaCustos(aoa||[]),f.name);e.target.value='';});});
+function importarColado(){const t=document.getElementById('txtCusto').value;if(!t.trim()){st('stCusto','Cole a tabela no campo de texto.','err');return;}importarCustos(lerTabelaCustos(textoParaTabela(t)),'tabela colada');}
 
 // ---------- cronograma de trocas (regra das planilhas de projeção) ----------
 function trocasDaLinha(o,fim){const out=[];const dpv=o.vida/o.hd;let k=0;let ant=null;while(true){const t=deSerial(o.serial+k*dpv);if(t>fim)break;
@@ -152,57 +198,202 @@ function perfil(cli,mod,comp){const s=normalize(cli),f=normalize(mod),c=familia(
 const reg=histData.filter(d=>d.frota===f&&d.comp===c);if(!reg.length)return{fonte:'sem histórico para '+mod+' / '+c};
 const mesmo=reg.filter(d=>d.site&&(d.site===s||s.includes(d.site)||d.site.includes(s)));let p=mesmo.length?fitWeibull(mesmo):null;if(p){p.fonte=mod+' · '+(mesmo[0].site)+' · '+c;return p;}
 p=fitWeibull(reg);if(p){p.fonte=mod+' · todos os sites · '+c;return p;}return{fonte:'menos de 2 falhas para '+mod+' / '+c};}
-function montarGrupos(){const fim=data(document.getElementById('fim').value);const m=new Map();
+function montarGrupos(){const fim=data(document.getElementById('fim').value);const antigos=new Map(grupos.map(g=>[[g.cliente,g.modelo,g.comp].join('|'),g]));const m=new Map();
 linhas.forEach(o=>{const key=[o.cliente,o.modelo,o.comp].join('|');let g=m.get(key);if(!g){g={cliente:o.cliente,modelo:o.modelo,comp:o.comp,linhas:[],vida:Infinity};m.set(key,g);}g.linhas.push(o);g.vida=Math.min(g.vida,o.vida);});
 grupos=[...m.values()].sort((a,b)=>(a.cliente+a.modelo+a.comp).localeCompare(b.cliente+b.modelo+b.comp));
 const pad=parseFloat(document.getElementById('tatPad').value)||90;
-grupos.forEach(g=>{g.trocas=g.linhas.flatMap(o=>trocasDaLinha(o,fim));const kk=[g.cliente,g.modelo,g.comp].map(nk).join('|');if(!(g.tat>0))g.tat=tatArq[kk]||pad;g.p=histData.length?perfil(g.cliente,g.modelo,g.comp):{fonte:'histórico não carregado'};});
-const sc=document.getElementById('selCli'),sm=document.getElementById('selMod');const vc=sc.value,vm=sm.value;
+grupos.forEach(g=>{g.trocas=g.linhas.flatMap(o=>trocasDaLinha(o,fim));const old=antigos.get([g.cliente,g.modelo,g.comp].join('|'));
+if(old){['tat','tatFonte','np','vNovo','vRef','npReman','vReman'].forEach(k=>g[k]=old[k]);}else{g.tat=pad;g.tatFonte='Padrão';custoArq.forEach(it=>{if(casaCusto(it,g,''))aplicarItem(g,it,'Aba Parametros');});custoImp.forEach(it=>{if(casaCusto(it,g,''))aplicarItem(g,it,'Importado');});}
+g.p=histData.length?perfil(g.cliente,g.modelo,g.comp):{fonte:'histórico não carregado'};});
+const sc=document.getElementById('selCli'),sm=document.getElementById('selMod'),si=document.getElementById('impModelo');const vc=sc.value,vm=sm.value,vi=si.value;
 sc.innerHTML='<option value="T">Todos</option>'+[...new Set(grupos.map(g=>g.cliente))].map(x=>'<option>'+x+'</option>').join('');
-sm.innerHTML='<option value="T">Todos</option>'+[...new Set(grupos.map(g=>g.modelo))].map(x=>'<option>'+x+'</option>').join('');
-if([...sc.options].some(o=>o.value===vc))sc.value=vc;if([...sm.options].some(o=>o.value===vm))sm.value=vm;
-document.getElementById('secParam').style.display='block';filtrar();}
-document.getElementById('fim').addEventListener('change',()=>{if(linhas.length)montarGrupos();});
+const mods=[...new Set(grupos.map(g=>g.modelo))];sm.innerHTML='<option value="T">Todos</option>'+mods.map(x=>'<option>'+x+'</option>').join('');
+si.innerHTML=mods.map(x=>'<option>'+x+'</option>').join('')+'<option value="T">Todos os modelos</option>';
+if([...sc.options].some(o=>o.value===vc))sc.value=vc;if([...sm.options].some(o=>o.value===vm))sm.value=vm;if([...si.options].some(o=>o.value===vi))si.value=vi;
+document.getElementById('secParam').style.display='block';document.getElementById('secCusto').style.display='block';filtrar();}
+document.getElementById('fim').addEventListener('change',()=>{if(linhas.length){grupos=[];montarGrupos();}});
 function noFiltro(){const c=document.getElementById('selCli').value,m=document.getElementById('selMod').value;return grupos.filter(g=>(c==='T'||g.cliente===c)&&(m==='T'||g.modelo===m));}
 const f1=x=>x==null||!isFinite(x)?'—':x.toLocaleString('pt-BR',{maximumFractionDigits:2});
 const f0=x=>x==null||!isFinite(x)?'—':Math.round(x).toLocaleString('pt-BR');
-function filtrar(){const tb=document.querySelector('#tabParam tbody');tb.innerHTML=noFiltro().map(g=>{const i=grupos.indexOf(g);const p=g.p||{};return '<tr><td>'+g.cliente+'</td><td>'+g.modelo+'</td><td>'+g.comp+'</td><td class="n">'+g.linhas.length+'</td><td class="n">'+g.trocas.length+'</td><td class="n">'+f0(g.vida)+'</td><td class="n"><input class="tat" type="number" min="1" value="'+g.tat+'" onchange="grupos['+i+'].tat=parseFloat(this.value)||grupos['+i+'].tat"></td><td>'+(p.fonte||'')+'</td><td class="n">'+(p.beta?f1(p.beta):'—')+'</td><td class="n">'+(p.eta?f0(p.eta):'—')+'</td><td class="n">'+(p.nFail||'—')+'</td></tr>';}).join('');}
-function aplicarTatTodos(){const v=parseFloat(document.getElementById('tatPad').value);if(!(v>0))return;noFiltro().forEach(g=>g.tat=v);filtrar();}
+const fR=x=>x==null||!isFinite(x)||!x?'—':'R$ '+Math.round(x).toLocaleString('pt-BR');
+function filtrar(){const tb=document.querySelector('#tabParam tbody');tb.innerHTML=noFiltro().map(g=>{const i=grupos.indexOf(g);const p=g.p||{};return '<tr><td>'+g.cliente+'</td><td>'+g.modelo+'</td><td>'+g.comp+'</td><td class="n">'+g.linhas.length+'</td><td class="n">'+g.trocas.length+'</td><td class="n">'+f0(g.vida)+'</td><td class="n"><input class="tat" type="number" min="1" value="'+g.tat+'" onchange="grupos['+i+'].tat=parseFloat(this.value)||grupos['+i+'].tat;grupos['+i+'].tatFonte=\'Manual\';filtrar()"></td><td><span class="tag'+(g.tatFonte==='Padrão'?'':' imp')+'">'+g.tatFonte+'</span></td><td>'+(g.np||'')+'</td><td class="n">'+fR(g.vNovo)+'</td><td class="n">'+fR(g.vRef)+'</td><td>'+(p.fonte||'')+'</td><td class="n">'+(p.beta?f1(p.beta):'—')+'</td><td class="n">'+(p.eta?f0(p.eta):'—')+'</td><td class="n">'+(p.nFail||'—')+'</td></tr>';}).join('');}
+function aplicarTatTodos(){const v=parseFloat(document.getElementById('tatPad').value);if(!(v>0))return;noFiltro().forEach(g=>{g.tat=v;g.tatFonte='Manual';});filtrar();}
 
 // ---------- cálculo ----------
 async function calcular(){if(!grupos.length)return;if(!histData.length&&!confirm('Histórico não carregado: o parque de segurança não será calculado. Continuar só com o ciclo?'))return;
 const btn=document.getElementById('btnCalc');btn.disabled=true;const log=document.getElementById('log');
 const ns=Math.min(0.99,Math.max(0.5,(parseFloat(document.getElementById('ns').value)||95)/100));const nSim=Math.max(100,parseInt(document.getElementById('nsim').value)||1000);
-const lista=noFiltro();resultados=[];trocasOut=[];
+const lista=noFiltro();resultados=[];
 for(let i=0;i<lista.length;i++){const g=lista[i];const leadMeses=Math.ceil(g.tat/30);const jan=g.trocas.map(t=>Object.assign({},t));
-if(!jan.length){resultados.push({g,trocas:0,leadMeses,K:0,seg:null,serie:[]});continue;}
+if(!jan.length){resultados.push({g,trocas:0,leadMeses,K:0,seg:null,jan:[],R:[],anosDet:{}});continue;}
+jan.forEach(j=>{j.RETORNO=retornoDe(j.DATA_TROCA,leadMeses);});
+let ini=null,fimM=null;jan.forEach(j=>{[mIso(j.INICIO),mIso(j.DATA_TROCA)].forEach(m=>{if(!ini||m<ini)ini=m;});const r=mIso(j.RETORNO);if(!fimM||r>fimM)fimM=r;});
+const R=mesesEntre(ini,fimM);const idx={};R.forEach((m,t)=>idx[m]=t);
 const det=calcularKMensalDetalhado(jan.map(j=>j.DATA_TROCA),leadMeses);
-const seg=(g.p&&g.p.beta)?simularSeguranca(jan,g.p.beta,g.p.eta,ns,nSim,leadMeses):null;
-jan.forEach(j=>{const dR=new Date(j.DATA_TROCA);dR.setMonth(dR.getMonth()+leadMeses);j.RETORNO=dR;trocasOut.push({g,j});});
-resultados.push({g,trocas:jan.length,leadMeses,K:det.K,anosDet:det.anos,seg,jan});
-if(i%5===0){log.textContent='Calculando '+(i+1)+'/'+lista.length+' — '+g.comp;await new Promise(r=>setTimeout(r,0));}}
+const col=new Coletor(R,idx,leadMeses);
+const seg=(g.p&&g.p.beta)?simularSeguranca(jan,g.p.beta,g.p.eta,ns,nSim,leadMeses,col):null;
+const foraDet=serieFora(jan.map(j=>j.DATA_TROCA),leadMeses,idx,R.length);
+const foraNS=R.map((m,t)=>seg?Math.max(foraDet[t],pct(col.fora[t],ns,nSim)):foraDet[t]);
+const falhasEsp=R.map((m,t)=>seg?col.falhas[t]/nSim:0),pFalha=R.map((m,t)=>seg?col.pFalha[t]/nSim:0);
+const trocasMes=R.map(()=>0),retMes=R.map(()=>0);jan.forEach(j=>{const a=idx[mIso(j.DATA_TROCA)],b=idx[mIso(j.RETORNO)];if(a!==undefined)trocasMes[a]++;if(b!==undefined)retMes[b]++;});
+const S=seg?seg.total.seg:0;const tot=det.K+S;
+// aquisição: o ciclo cresce até o pico (entra no mês em que o pico sobe); a segurança entra no mês da 1ª troca
+let mx=0;const aqCiclo=R.map((m,t)=>{const v=Math.max(0,foraDet[t]-mx);mx=Math.max(mx,foraDet[t]);return v;});
+const t0=trocasMes.findIndex(x=>x>0);const aqSeg=R.map((m,t)=>t===t0?S:0);
+resultados.push({g,trocas:jan.length,leadMeses,K:det.K,anosDet:det.anos,seg,jan,R,foraDet:Array.from(foraDet),foraNS,falhasEsp,pFalha,trocasMes,retMes,aqCiclo,aqSeg,S,tot});
+if(i%3===0){log.textContent='Calculando '+(i+1)+'/'+lista.length+' — '+g.comp;await new Promise(r=>setTimeout(r,0));}}
+calcInfo={ns,nSim,quando:new Date(),fim:document.getElementById('fim').value,cli:document.getElementById('selCli').value,mod:document.getElementById('selMod').value};
 log.textContent='Concluído: '+lista.length+' componentes · NS '+Math.round(ns*100)+'% · '+nSim+' simulações.';btn.disabled=false;mostrar(ns);}
+function vOu0(x){return isFinite(x)&&x>0?x:0;}
 function anosTodos(){const s=new Set();resultados.forEach(r=>{Object.keys(r.anosDet||{}).forEach(a=>s.add(a));if(r.seg)Object.keys(r.seg.anos).forEach(a=>s.add(a));(r.jan||[]).forEach(j=>s.add(String(j.DATA_TROCA.getFullYear())));});return [...s].sort();}
-function mostrar(ns){document.getElementById('secRes').style.display='block';let tC=0,tS=0,tT=0,tTr=0;
-document.querySelector('#tabRes tbody').innerHTML=resultados.map(r=>{const s=r.seg?r.seg.total.seg:0;const tot=r.K+s;tC+=r.K;tS+=s;tT+=tot;tTr+=r.trocas;return '<tr><td>'+r.g.cliente+'</td><td>'+r.g.modelo+'</td><td>'+r.g.comp+'</td><td class="n">'+r.trocas+'</td><td class="n">'+r.g.tat+'</td><td class="n">'+r.K+'</td><td class="n">'+(r.seg?s:'—')+'</td><td class="n"><b>'+tot+'</b></td><td class="n">'+(r.seg?f1(r.seg.total.falhasEsp):'—')+'</td><td class="muted">'+(r.g.p?r.g.p.fonte:'')+'</td></tr>';}).join('')+'<tr class="tot"><td colspan="3">Total do filtro</td><td class="n">'+tTr+'</td><td></td><td class="n">'+tC+'</td><td class="n">'+tS+'</td><td class="n">'+tT+'</td><td colspan="2"></td></tr>';
-document.getElementById('kpis').innerHTML=[['Trocas no horizonte',tTr],['Parque do ciclo',tC],['Segurança (NS '+Math.round(ns*100)+'%)',tS],['Parque total',tT],['Componentes sem Weibull',resultados.filter(r=>!r.seg).length]].map(k=>'<div class="kpi"><b>'+k[1].toLocaleString('pt-BR')+'</b><span>'+k[0]+'</span></div>').join('');
+function mostrar(ns){document.getElementById('secRes').style.display='block';let tC=0,tS=0,tT=0,tTr=0,vInv=0,vRef=0;
+document.querySelector('#tabRes tbody').innerHTML=resultados.map(r=>{const s=r.seg?r.seg.total.seg:0;const tot=r.K+s;tC+=r.K;tS+=s;tT+=tot;tTr+=r.trocas;const inv=tot*vOu0(r.g.vNovo),ref=r.trocas*vOu0(r.g.vRef);vInv+=inv;vRef+=ref;return '<tr><td>'+r.g.cliente+'</td><td>'+r.g.modelo+'</td><td>'+r.g.comp+'</td><td class="n">'+r.trocas+'</td><td class="n">'+r.g.tat+'</td><td class="n">'+r.K+'</td><td class="n">'+(r.seg?s:'—')+'</td><td class="n"><b>'+tot+'</b></td><td class="n">'+(r.seg?f1(r.seg.total.falhasEsp):'—')+'</td><td class="n">'+fR(inv)+'</td><td class="n">'+fR(ref)+'</td><td class="muted">'+(r.g.p?r.g.p.fonte:'')+'</td></tr>';}).join('')+'<tr class="tot"><td colspan="3">Total do filtro</td><td class="n">'+tTr+'</td><td></td><td class="n">'+tC+'</td><td class="n">'+tS+'</td><td class="n">'+tT+'</td><td></td><td class="n">'+fR(vInv)+'</td><td class="n">'+fR(vRef)+'</td><td></td></tr>';
+document.getElementById('kpis').innerHTML=[['Trocas no horizonte',tTr.toLocaleString('pt-BR')],['Parque do ciclo',tC.toLocaleString('pt-BR')],['Segurança (NS '+Math.round(ns*100)+'%)',tS.toLocaleString('pt-BR')],['Parque total',tT.toLocaleString('pt-BR')],['Investimento no parque (valor novo)',fR(vInv)],['Reformas no horizonte (valor reformado)',fR(vRef)]].map(k=>'<div class="kpi"><b>'+k[1]+'</b><span>'+k[0]+'</span></div>').join('');
 const anos=anosTodos();document.querySelector('#tabAno thead').innerHTML='<tr><th>Cliente</th><th>Modelo</th><th>Componente</th>'+anos.map(a=>'<th class="n">'+a+' trocas</th><th class="n">'+a+' ciclo</th><th class="n">'+a+' c/ falhas</th>').join('')+'</tr>';
 document.querySelector('#tabAno tbody').innerHTML=resultados.map(r=>{const tr={};(r.jan||[]).forEach(j=>{const a=j.DATA_TROCA.getFullYear();tr[a]=(tr[a]||0)+1;});return '<tr><td>'+r.g.cliente+'</td><td>'+r.g.modelo+'</td><td>'+r.g.comp+'</td>'+anos.map(a=>{const b=(r.anosDet||{})[a]||0;const p=r.seg&&r.seg.anos[a]?r.seg.anos[a].pico:null;return '<td class="n">'+(tr[a]||0)+'</td><td class="n">'+b+'</td><td class="n">'+(p==null?'—':p)+'</td>';}).join('')+'</tr>';}).join('');}
 
-// ---------- exportação ----------
-function ym(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');}
-function exportar(){if(!resultados.length)return;const ns=Math.round((parseFloat(document.getElementById('ns').value)||95));const wb=XLSX.utils.book_new();
-const res=resultados.map(r=>({'Cliente':r.g.cliente,'Modelo':r.g.modelo,'Componente':r.g.comp,'Linhas na base':r.g.linhas.length,'Trocas no horizonte':r.trocas,'Vida (h)':r.g.vida,'TAT (dias)':r.g.tat,'TAT usado (meses)':r.leadMeses,'Parque ciclo':r.K,'Segurança':r.seg?r.seg.total.seg:'','Parque total':r.K+(r.seg?r.seg.total.seg:0),'Falhas antes da data (esperado)':r.seg?+r.seg.total.falhasEsp.toFixed(2):'','NS (%)':ns,'Weibull usado':r.g.p?r.g.p.fonte:'','Beta':r.g.p&&r.g.p.beta?+r.g.p.beta.toFixed(3):'','Eta (h)':r.g.p&&r.g.p.eta?Math.round(r.g.p.eta):'','Falhas no histórico':r.g.p&&r.g.p.nFail||''}));
-XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(res),'Parque_Componente');
-const anos=anosTodos();const pa=[];resultados.forEach(r=>{const tr={};(r.jan||[]).forEach(j=>{const a=j.DATA_TROCA.getFullYear();tr[a]=(tr[a]||0)+1;});anos.forEach(a=>{const b=(r.anosDet||{})[a]||0;const sa=r.seg&&r.seg.anos[a];pa.push({'Cliente':r.g.cliente,'Modelo':r.g.modelo,'Componente':r.g.comp,'Ano':+a,'Trocas no ano':tr[a]||0,'Parque ciclo (pico no ano)':b,'Parque com falhas (pico no ano, NS)':sa?sa.pico:'','Segurança no ano':sa?sa.seg:'','Falhas antes da data (esperado)':sa?+sa.falhasEsp.toFixed(2):''});});});
-XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(pa),'Parque_Ano');
-// saldo mensal pelo cronograma: unidades retiradas no mês, devolvidas (mês + TAT) e unidades fora no fim do mês
-const sm=[];resultados.forEach(r=>{if(!r.jan||!r.jan.length)return;const sai={},volta={};r.jan.forEach(j=>{const a=ym(j.DATA_TROCA),b=ym(j.RETORNO);sai[a]=(sai[a]||0)+1;volta[b]=(volta[b]||0)+1;});const ms=[...new Set([...Object.keys(sai),...Object.keys(volta)])].sort();let d=new Date(ms[0]+'-01T12:00:00'),fimM=ms[ms.length-1],fora=0;while(ym(d)<=fimM){const m=ym(d);fora+=(sai[m]||0)-(volta[m]||0);sm.push({'Cliente':r.g.cliente,'Modelo':r.g.modelo,'Componente':r.g.comp,'Mês':m,'Trocas (saem da frota p/ reforma)':sai[m]||0,'Retornos (mês da troca + TAT)':volta[m]||0,'Unidades fora no mês':fora});d.setMonth(d.getMonth()+1);}});
-XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(sm),'Saldo_Mensal');
-const tr=trocasOut.map(({g,j})=>({'Cliente':g.cliente,'Modelo':g.modelo,'Componente':g.comp,'TAG':j.TAG,'Nº da troca':j.N,'Origem da data':j.ORIGEM,'Início da vida considerado':j.INICIO,'Horas no início':Math.round(j.VIDA),'Data da troca':j.DATA_TROCA,'Mês da troca':ym(j.DATA_TROCA),'Horas na troca (plan.)':Math.round(j.HOR_PLANEJADO),'Retorno ao estoque':ym(j.RETORNO),'Risco de falhar antes da data':j.RISCO!=null?+j.RISCO.toFixed(4):''}));
-XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(tr,{cellDates:true}),'Trocas');
-XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['Parâmetro','Valor'],['Data do cálculo',new Date().toLocaleString('pt-BR')],['Nível de serviço (%)',ns],['Simulações',document.getElementById('nsim').value],['Fim do horizonte',document.getElementById('fim').value],['Filtro cliente',document.getElementById('selCli').value],['Filtro modelo',document.getElementById('selMod').value],['Registros no histórico',histData.length],['Regra da data','1ª troca = DATA USADA NA PROJEÇÃO; seguintes a cada Vida (h) ÷ horas/dia'],['Parque ciclo','Pico de unidades fora ao mesmo tempo: cada troca retira 1 unidade no mês e devolve no mês + TAT (arredondado para cima em meses), igual ao painel'],['Segurança','Pico no NS com antecipação por falha (Weibull do histórico) menos o ciclo, igual ao painel']]),'Parametros');
-XLSX.writeFile(wb,'Parque_Forecast_'+new Date().toISOString().slice(0,10)+'.xlsx',{cellDates:true});}
+// ======================= EXPORTAÇÃO (ExcelJS + gráficos) =======================
+const COR={hdr:'FFFDBA12',hdrTxt:'FF15171A',soft:'FFFEE3A0',cinza:'FFE6E6E6',ink:'FF15171A',muted:'FF6B6E73',branco:'FFFFFFFF',ciclo:'#2A6FB0',seg:'#B8860B',falha:'#B03A3A',ref:'#6B6E73'};
+const MES=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+function rotMes(m){return MES[+m.slice(5,7)-1]+'/'+m.slice(2,4);}
+function dMes(m){return new Date(Date.UTC(+m.slice(0,4),+m.slice(5,7)-1,1));}
+const FMT={int:'#,##0;-#,##0;"-"',dec:'#,##0.00;-#,##0.00;"-"',rs:'"R$" #,##0;-"R$" #,##0;"-"',pct:'0.0%;-0.0%;"-"',mes:'mmm/yy',dia:'dd/mm/yyyy'};
+const BORDA={top:{style:'thin',color:{argb:'FFD9D9D9'}},bottom:{style:'thin',color:{argb:'FFD9D9D9'}},left:{style:'thin',color:{argb:'FFD9D9D9'}},right:{style:'thin',color:{argb:'FFD9D9D9'}}};
+function fonte(o){return Object.assign({name:'Segoe UI',size:10,color:{argb:COR.ink}},o||{});}
+// tabela: cols=[{h,k,w,fmt}] ; escreve a partir da linha r0; devolve próxima linha livre
+function tabela(ws,r0,cols,rows,opt){opt=opt||{};const hr=ws.getRow(r0);cols.forEach((c,i)=>{const cell=hr.getCell(i+1+(opt.c0||0));cell.value=c.h;cell.font=fonte({bold:true});cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:COR.hdr}};cell.alignment={vertical:'middle',horizontal:'center',wrapText:true};cell.border=BORDA;});hr.height=opt.hh||32;
+rows.forEach((row,ri)=>{const r=ws.getRow(r0+1+ri);cols.forEach((c,i)=>{const cell=r.getCell(i+1+(opt.c0||0));const v=row[c.k];cell.value=(v===undefined||v===null||(typeof v==='number'&&!isFinite(v)))?null:v;cell.font=fonte(row._tot?{bold:true}:{});if(c.fmt)cell.numFmt=FMT[c.fmt];cell.border=BORDA;cell.alignment={vertical:'middle',horizontal:c.fmt?'right':'left'};if(row._tot)cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:COR.soft}};});});
+if(!opt.semLarg)cols.forEach((c,i)=>{ws.getColumn(i+1+(opt.c0||0)).width=c.w||14;});
+if(opt.filtro&&rows.length)ws.autoFilter={from:{row:r0,column:1+(opt.c0||0)},to:{row:r0+rows.length,column:cols.length+(opt.c0||0)}};
+return r0+rows.length+1;}
+function titulo(ws,txt,sub,ncols){ws.mergeCells(1,1,1,Math.max(ncols,6));const c=ws.getCell(1,1);c.value=txt;c.font=fonte({bold:true,size:14,color:{argb:COR.branco}});c.fill={type:'pattern',pattern:'solid',fgColor:{argb:COR.ink}};c.alignment={vertical:'middle',indent:1};ws.getRow(1).height=28;
+ws.mergeCells(2,1,2,Math.max(ncols,6));const s=ws.getCell(2,1);s.value=sub;s.font=fonte({size:9,color:{argb:COR.muted}});s.alignment={indent:1};
+for(let i=1;i<=Math.max(ncols,6);i++){ws.getCell(3,i).fill={type:'pattern',pattern:'solid',fgColor:{argb:COR.hdr}};}ws.getRow(3).height=4;}
+function subTit(ws,r,txt,ncols){ws.mergeCells(r,1,r,Math.max(ncols,4));const c=ws.getCell(r,1);c.value=txt;c.font=fonte({bold:true,size:11});c.border={bottom:{style:'medium',color:{argb:COR.hdr}}};ws.getRow(r).height=20;}
+function nota(ws,r,txt,ncols){ws.mergeCells(r,1,r,Math.max(ncols,4));const c=ws.getCell(r,1);c.value=txt;c.font=fonte({size:9,italic:true,color:{argb:COR.muted}});c.alignment={wrapText:true,vertical:'top'};ws.getRow(r).height=Math.max(15,Math.ceil(txt.length/(ncols*9))*13);}
+
+// gráficos: Chart.js desenhado fora da tela e gravado como imagem no Excel
+function grafico(cfg,w,h){const cv=document.createElement('canvas');cv.width=w;cv.height=h;cv.style.width=w+'px';cv.style.height=h+'px';
+Chart.defaults.font.family="'Segoe UI', Arial, sans-serif";Chart.defaults.font.size=12;Chart.defaults.color='#3A3D42';
+cfg.options=Object.assign({responsive:false,animation:false,devicePixelRatio:2},cfg.options||{});
+cfg.options.plugins=Object.assign({legend:{position:'top',align:'start',labels:{boxWidth:14,boxHeight:10,usePointStyle:true}},title:{display:!!cfg.titulo,text:cfg.titulo,align:'start',font:{size:15,weight:'600'},color:'#15171A',padding:{bottom:6}},subtitle:{display:!!cfg.sub,text:cfg.sub,align:'start',color:'#6B6E73',font:{size:11},padding:{bottom:10}}},cfg.options.plugins||{});
+cfg.plugins=(cfg.plugins||[]).concat([{id:'fundo',beforeDraw:c=>{const x=c.ctx;x.save();x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.restore();}}]);
+const ch=new Chart(cv.getContext('2d'),cfg);const b64=ch.toBase64Image('image/png');ch.destroy();return b64;}
+const eixoY=(t,extra)=>Object.assign({beginAtZero:true,title:{display:!!t,text:t,color:'#6B6E73'},grid:{color:'#EEEEEE'},border:{display:false},ticks:{precision:0}},extra||{});
+const eixoX={grid:{display:false},ticks:{maxRotation:0,autoSkip:true,autoSkipPadding:8}};
+const barra=(label,data,cor,extra)=>Object.assign({type:'bar',label,data,backgroundColor:cor,pointStyle:'rect',order:5,borderRadius:{topLeft:4,topRight:4},borderSkipped:'bottom',maxBarThickness:28,categoryPercentage:.8,barPercentage:.9},extra||{});
+const linha=(label,data,cor,extra)=>Object.assign({type:'line',label,data,borderColor:cor,backgroundColor:cor,pointStyle:'line',borderWidth:2,pointRadius:0,pointHoverRadius:0,stepped:'middle',tension:0},extra||{});
+// rótulo de total no fim das barras horizontais empilhadas
+const rotuloTotal={id:'rotuloTotal',afterDatasetsDraw:c=>{const x=c.ctx;const metas=c.data.datasets.map((d,i)=>c.getDatasetMeta(i));x.save();x.font="600 11px 'Segoe UI', Arial";x.fillStyle='#15171A';x.textBaseline='middle';c.data.labels.forEach((l,i)=>{let tot=0,xmax=0,y=0;metas.forEach((m,di)=>{if(m.hidden)return;tot+=c.data.datasets[di].data[i]||0;const el=m.data[i];if(el){xmax=Math.max(xmax,el.x);y=el.y;}});if(tot>0)x.fillText(String(tot),xmax+6,y);});x.restore();}};
+function addImg(wb,ws,b64,col,row,w,h){const id=wb.addImage({base64:b64,extension:'png'});ws.addImage(id,{tl:{col:col,row:row},ext:{width:w,height:h}});}
+
+async function exportar(){if(!resultados.length)return;const btn=document.querySelector('button[onclick="exportar()"]');btn.disabled=true;const txt0=btn.textContent;btn.textContent='Gerando Excel...';
+try{await gerarExcel();}catch(e){console.error(e);alert('Erro ao gerar o Excel: '+e.message);}btn.disabled=false;btn.textContent=txt0;}
+async function gerarExcel(){const I=calcInfo,nsP=Math.round(I.ns*100);const wb=new ExcelJS.Workbook();wb.creator='GFC - Engenharia Tradicional (Norte)';wb.created=new Date();
+const filtroTxt=(I.cli==='T'?'Todos os clientes':I.cli)+' · '+(I.mod==='T'?'Todos os modelos':I.mod);
+const subPad='Engenharia Tradicional (Norte) · GFC · '+filtroTxt+' · NS '+nsP+'% · '+I.nSim+' simulações · horizonte até '+I.fim.split('-').reverse().join('/')+' · gerado em '+I.quando.toLocaleString('pt-BR');
+const res=resultados.filter(r=>r.trocas>0);
+// meses globais
+let gIni=null,gFim=null;res.forEach(r=>{if(!gIni||r.R[0]<gIni)gIni=r.R[0];if(!gFim||r.R[r.R.length-1]>gFim)gFim=r.R[r.R.length-1];});const G=gIni?mesesEntre(gIni,gFim):[];
+// totais mensais
+const MT=G.map(m=>{const o={m,mes:dMes(m),trocas:0,ret:0,foraDet:0,foraNS:0,falhas:0,nec:0,vRef:0,aqC:0,aqS:0,vAq:0,parque:0,disp:0,compFalha:0};res.forEach(r=>{const t=r.R.indexOf(m);const vr=vOu0(r.g.vRef),vn=vOu0(r.g.vNovo);if(t<0){o.parque+=r.tot;o.disp+=r.tot;return;}o.trocas+=r.trocasMes[t];o.ret+=r.retMes[t];o.foraDet+=r.foraDet[t];o.foraNS+=r.foraNS[t];o.falhas+=r.falhasEsp[t];const nec=Math.max(0,r.foraNS[t]-r.foraDet[t]);o.nec+=nec;if(r.falhasEsp[t]>=0.05)o.compFalha++;o.vRef+=r.trocasMes[t]*vr;o.aqC+=r.aqCiclo[t];o.aqS+=r.aqSeg[t];o.vAq+=(r.aqCiclo[t]+r.aqSeg[t])*vn;o.parque+=r.tot;o.disp+=r.tot-r.foraDet[t];});o.vTot=o.vRef+o.vAq;o.dispNS=o.parque-o.foraNS;return o;});
+const anos=[...new Set(G.map(m=>m.slice(0,4)))];
+const AT=anos.map(a=>{const ms=MT.filter(x=>x.m.startsWith(a));const s=k=>ms.reduce((t,x)=>t+x[k],0);return{ano:+a,trocas:s('trocas'),ret:s('ret'),falhas:s('falhas'),vRef:s('vRef'),aqC:s('aqC'),aqS:s('aqS'),vAq:s('vAq'),vTot:s('vTot'),picoFora:Math.max(0,...ms.map(x=>x.foraDet)),picoForaNS:Math.max(0,...ms.map(x=>x.foraNS)),mesesNec:ms.filter(x=>x.nec>0).length,minDisp:Math.min(...ms.map(x=>x.disp))};});
+const tot={trocas:res.reduce((t,r)=>t+r.trocas,0),K:res.reduce((t,r)=>t+r.K,0),S:res.reduce((t,r)=>t+r.S,0),falhas:res.reduce((t,r)=>t+(r.seg?r.seg.total.falhasEsp:0),0),vInv:res.reduce((t,r)=>t+r.tot*vOu0(r.g.vNovo),0),vRef:res.reduce((t,r)=>t+r.trocas*vOu0(r.g.vRef),0),semCusto:res.filter(r=>!(r.g.vNovo>0)).length,semW:res.filter(r=>!r.seg).length,mesesNec:MT.filter(x=>x.nec>0).length};tot.T=tot.K+tot.S;
+const porComp=res.map(r=>{const mPico=r.R[r.foraDet.indexOf(r.K)];const mesesNec=r.R.filter((m,t)=>r.foraNS[t]>r.foraDet[t]);const mesesF=r.R.map((m,t)=>[m,r.falhasEsp[t]]).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);
+return{cli:r.g.cliente,mod:r.g.modelo,comp:r.g.comp,np:r.g.np||'',linhas:r.g.linhas.length,trocas:r.trocas,vida:r.g.vida,tat:r.g.tat,tatF:r.g.tatFonte,lead:r.leadMeses,K:r.K,mPico:mPico?dMes(mPico):null,S:r.S,T:r.tot,falhas:r.seg?r.seg.total.falhasEsp:null,mesesNec:r.seg?mesesNec.length:null,priNec:mesesNec.length?dMes(mesesNec[0]):null,mesMaisF:mesesF.length?dMes(mesesF[0][0]):null,minDisp:Math.min(...r.R.map((m,t)=>r.tot-r.foraDet[t])),vNovo:r.g.vNovo>0?r.g.vNovo:null,vRef:r.g.vRef>0?r.g.vRef:null,npRem:r.g.npReman||'',vRem:r.g.vReman>0?r.g.vReman:null,vInv:r.g.vNovo>0?r.tot*r.g.vNovo:null,vInvC:r.g.vNovo>0?r.K*r.g.vNovo:null,vInvS:r.g.vNovo>0?r.S*r.g.vNovo:null,vRefT:r.g.vRef>0?r.trocas*r.g.vRef:null,w:r.g.p?r.g.p.fonte:'',beta:r.g.p&&r.g.p.beta?r.g.p.beta:null,eta:r.g.p&&r.g.p.eta?r.g.p.eta:null,nF:r.g.p&&r.g.p.nFail||null};});
+
+// ---------------- 1. RESUMO ----------------
+const ws=wb.addWorksheet('Resumo',{views:[{showGridLines:false}],properties:{tabColor:{argb:COR.hdr}}});
+titulo(ws,'Parque Necessário pelo Forecast — Ciclo + Segurança',subPad,14);for(let i=1;i<=14;i++)ws.getColumn(i).width=13;[10,11,12].forEach(c=>ws.getColumn(c).width=18);
+const kp=[['Trocas no horizonte',tot.trocas,'int'],['Parque do ciclo (un)',tot.K,'int'],['Segurança NS '+nsP+'% (un)',tot.S,'int'],['Parque total (un)',tot.T,'int'],['Investimento no parque',tot.vInv,'rs'],['Reformas no horizonte',tot.vRef,'rs'],['Falhas esperadas antes da data',tot.falhas,'dec']];
+kp.forEach((k,i)=>{const c=1+i*2;ws.mergeCells(5,c,5,c+1);ws.mergeCells(6,c,6,c+1);const a=ws.getCell(5,c);a.value=k[1];a.numFmt=FMT[k[2]];a.font=fonte({bold:true,size:k[2]==='rs'?13:18});a.alignment={horizontal:'center',vertical:'middle'};const b=ws.getCell(6,c);b.value=k[0];b.font=fonte({size:8,color:{argb:COR.muted}});b.alignment={horizontal:'center',wrapText:true,vertical:'top'};
+for(let rr=5;rr<=6;rr++)for(let cc=c;cc<=c+1;cc++){ws.getCell(rr,cc).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFF7F7F5'}};ws.getCell(rr,cc).border={left:cc===c?{style:'thick',color:{argb:COR.hdr}}:undefined};}});
+ws.getRow(5).height=34;ws.getRow(6).height=28;
+nota(ws,7,'Componentes sem Weibull (só parque do ciclo): '+tot.semW+' de '+res.length+'. Componentes sem valor cadastrado (fora dos totais em R$): '+tot.semCusto+'. Meses com necessidade extra por falha (soma do filtro): '+tot.mesesNec+' de '+G.length+'.',14);
+let r=9;subTit(ws,r,'Por ano: quantidade e valor',14);r++;
+r=tabela(ws,r,[{h:'Ano',k:'ano',w:13},{h:'Trocas',k:'trocas',fmt:'int'},{h:'Retornos da reforma',k:'ret',fmt:'int'},{h:'Falhas esperadas antes da data',k:'falhas',fmt:'dec'},{h:'Pico de unidades em reforma (ciclo)',k:'picoFora',fmt:'int'},{h:'Pico em reforma c/ falhas (NS)',k:'picoForaNS',fmt:'int'},{h:'Meses c/ necessidade por falha',k:'mesesNec',fmt:'int'},{h:'Novas unidades p/ ciclo',k:'aqC',fmt:'int'},{h:'Unidades de segurança',k:'aqS',fmt:'int'},{h:'Custo das reformas',k:'vRef',fmt:'rs'},{h:'Investimento no parque',k:'vAq',fmt:'rs'},{h:'Valor total do período',k:'vTot',fmt:'rs'}],AT.concat([{_tot:1,ano:'Total',trocas:tot.trocas,ret:AT.reduce((t,x)=>t+x.ret,0),falhas:AT.reduce((t,x)=>t+x.falhas,0),picoFora:Math.max(0,...AT.map(x=>x.picoFora)),picoForaNS:Math.max(0,...AT.map(x=>x.picoForaNS)),mesesNec:AT.reduce((t,x)=>t+x.mesesNec,0),aqC:AT.reduce((t,x)=>t+x.aqC,0),aqS:AT.reduce((t,x)=>t+x.aqS,0),vRef:AT.reduce((t,x)=>t+x.vRef,0),vAq:AT.reduce((t,x)=>t+x.vAq,0),vTot:AT.reduce((t,x)=>t+x.vTot,0)}]),{semLarg:true,hh:44});
+nota(ws,r,'Investimento no parque = novas unidades × Valor novo, lançado no mês em que o parque precisa crescer (ciclo) e no mês da 1ª troca (segurança). Custo das reformas = trocas × Valor reformado. "Pico em reforma" soma os componentes do filtro mês a mês.',14);r+=2;
+const labs=G.map(rotMes);const W=980,H=360,WPX=W,HPX=H;
+const top=porComp.slice().sort((a,b)=>b.T-a.T).slice(0,25);
+const nomeC=x=>(I.mod==='T'?x.mod+' · ':'')+x.comp;
+const imgs=[];
+imgs.push(grafico({type:'bar',titulo:'Parque necessário por componente (top '+top.length+')',sub:'Unidades que precisam existir ao mesmo tempo: ciclo pelo cronograma + segurança contra falha (NS '+nsP+'%)',data:{labels:top.map(nomeC),datasets:[barra('Parque do ciclo',top.map(x=>x.K),COR.ciclo,{borderRadius:0,borderSkipped:false,borderColor:'#fff',borderWidth:{right:2}}),barra('Segurança',top.map(x=>x.S),COR.seg,{borderRadius:{topRight:4,bottomRight:4},borderSkipped:false})]},options:{indexAxis:'y',scales:{x:eixoY('Unidades',{stacked:true}),y:{stacked:true,grid:{display:false},ticks:{autoSkip:false,font:{size:11}}}}},plugins:[rotuloTotal]},W,Math.max(360,top.length*22+110)));
+imgs.push(grafico({type:'bar',titulo:'Trocas planejadas por mês',sub:'Quantidade de componentes retirados da frota para reforma, pela DATA USADA NA PROJEÇÃO',data:{labels:labs,datasets:[barra('Trocas',MT.map(x=>x.trocas),COR.ciclo)]},options:{plugins:{legend:{display:false}},scales:{x:eixoX,y:eixoY('Trocas')}}},W,H));
+imgs.push(grafico({type:'bar',titulo:'Unidades em reforma × parque disponível',sub:'Linha azul: em reforma pelo cronograma. Vermelha: em reforma com falhas (NS '+nsP+'%). Cinza: parque total. A distância até a linha cinza é o que sobra em estoque.',data:{labels:labs,datasets:[linha('Parque total',MT.map(x=>x.parque),COR.ref,{borderDash:[6,4],stepped:false,order:3}),linha('Em reforma c/ falhas (NS)',MT.map(x=>x.foraNS),COR.falha,{order:2}),linha('Em reforma (ciclo)',MT.map(x=>x.foraDet),COR.ciclo,{order:1})]},options:{scales:{x:eixoX,y:eixoY('Unidades')}}},W,H));
+imgs.push(grafico({type:'bar',titulo:'Falhas esperadas por mês',sub:'Média de trocas antecipadas por falha nos cenários simulados (Weibull do histórico). Mostra quando a segurança tende a ser usada.',data:{labels:labs,datasets:[barra('Falhas esperadas',MT.map(x=>+x.falhas.toFixed(2)),COR.falha)]},options:{plugins:{legend:{display:false}},scales:{x:eixoX,y:eixoY('Falhas',{ticks:{precision:1}})}}},W,H));
+if(tot.vRef+tot.vInv>0){const mi=v=>+(v/1e6).toFixed(2);const ATv=AT.filter(x=>x.vRef+x.vAq>0);
+imgs.push(grafico({type:'bar',titulo:'Valor por ano (R$ milhões)',sub:'Custo das reformas (trocas × Valor reformado) e investimento no parque (novas unidades × Valor novo). Componentes sem valor ficam fora.',data:{labels:ATv.map(x=>String(x.ano)),datasets:[barra('Reformas',ATv.map(x=>mi(x.vRef)),COR.ciclo),barra('Investimento no parque',ATv.map(x=>mi(x.vAq)),COR.seg)]},options:{scales:{x:{grid:{display:false}},y:eixoY('R$ milhões',{ticks:{precision:1}})}}},W,H));}
+let rowImg=r;imgs.forEach((b64,i)=>{const h=i===0?Math.max(360,top.length*22+110):H;addImg(wb,ws,b64,0,rowImg,WPX,h);rowImg+=Math.ceil(h/20)+2;});
+
+// ---------------- 2. PARQUE POR COMPONENTE ----------------
+const wc=wb.addWorksheet('Parque_Componente',{views:[{state:'frozen',xSplit:3,ySplit:4,showGridLines:false}]});
+const colsC=[{h:'Cliente',k:'cli',w:22},{h:'Modelo',k:'mod',w:9},{h:'Componente',k:'comp',w:34},{h:'N/P',k:'np',w:11},{h:'Linhas na base',k:'linhas',fmt:'int',w:9},{h:'Trocas no horizonte',k:'trocas',fmt:'int',w:10},{h:'Vida (h)',k:'vida',fmt:'int',w:9},{h:'TAT (dias)',k:'tat',fmt:'int',w:8},{h:'Origem do TAT',k:'tatF',w:12},{h:'TAT usado (meses)',k:'lead',fmt:'int',w:8},{h:'Parque do ciclo',k:'K',fmt:'int',w:9},{h:'Mês do pico do ciclo',k:'mPico',fmt:'mes',w:10},{h:'Segurança',k:'S',fmt:'int',w:9},{h:'Parque total',k:'T',fmt:'int',w:9},{h:'Falhas esperadas no horizonte',k:'falhas',fmt:'dec',w:10},{h:'Meses c/ necessidade por falha',k:'mesesNec',fmt:'int',w:10},{h:'1º mês c/ necessidade por falha',k:'priNec',fmt:'mes',w:11},{h:'Mês com mais falhas esperadas',k:'mesMaisF',fmt:'mes',w:11},{h:'Menor estoque disponível no mês',k:'minDisp',fmt:'int',w:10},{h:'Valor novo (un)',k:'vNovo',fmt:'rs',w:16},{h:'Valor reformado (un)',k:'vRef',fmt:'rs',w:16},{h:'N/P reman',k:'npRem',w:11},{h:'Valor reman (un)',k:'vRem',fmt:'rs',w:16},{h:'Investimento ciclo',k:'vInvC',fmt:'rs',w:17},{h:'Investimento segurança',k:'vInvS',fmt:'rs',w:17},{h:'Investimento total',k:'vInv',fmt:'rs',w:18},{h:'Custo das reformas no horizonte',k:'vRefT',fmt:'rs',w:18},{h:'Weibull usado',k:'w',w:54},{h:'Beta',k:'beta',fmt:'dec',w:7},{h:'Eta (h)',k:'eta',fmt:'int',w:9},{h:'Falhas no histórico',k:'nF',fmt:'int',w:9}];
+titulo(wc,'Parque por componente',subPad,colsC.length);
+const linTot={_tot:1,cli:'Total',trocas:tot.trocas,K:tot.K,S:tot.S,T:tot.T,falhas:tot.falhas,vInvC:porComp.reduce((t,x)=>t+(x.vInvC||0),0),vInvS:porComp.reduce((t,x)=>t+(x.vInvS||0),0),vInv:tot.vInv,vRefT:tot.vRef};
+tabela(wc,4,colsC,porComp.concat([linTot]),{filtro:true,hh:48});
+
+// ---------------- 3. MENSAL (TOTAL DO FILTRO) ----------------
+const wm=wb.addWorksheet('Mensal_Total',{views:[{state:'frozen',ySplit:4,showGridLines:false}]});
+const colsM=[{h:'Mês',k:'mes',fmt:'mes',w:10},{h:'Trocas (saem p/ reforma)',k:'trocas',fmt:'int'},{h:'Retornos da reforma',k:'ret',fmt:'int'},{h:'Em reforma no mês (ciclo)',k:'foraDet',fmt:'int'},{h:'Em reforma c/ falhas (NS)',k:'foraNS',fmt:'int'},{h:'Necessidade extra por falha',k:'nec',fmt:'int'},{h:'Falhas esperadas',k:'falhas',fmt:'dec'},{h:'Componentes c/ risco de falha no mês',k:'compFalha',fmt:'int'},{h:'Parque total',k:'parque',fmt:'int'},{h:'Disponível em estoque (ciclo)',k:'disp',fmt:'int'},{h:'Disponível em estoque c/ falhas (NS)',k:'dispNS',fmt:'int'},{h:'Novas unidades p/ ciclo',k:'aqC',fmt:'int'},{h:'Unidades de segurança',k:'aqS',fmt:'int'},{h:'Custo das reformas',k:'vRef',fmt:'rs',w:16},{h:'Investimento no parque',k:'vAq',fmt:'rs',w:16},{h:'Valor total do mês',k:'vTot',fmt:'rs',w:16}];
+titulo(wm,'Visão mensal — total do filtro',subPad,colsM.length);
+tabela(wm,4,colsM,MT,{filtro:true,hh:48});
+nota(wm,MT.length+6,'Componentes c/ risco de falha no mês = quantos componentes têm pelo menos 0,05 falha esperada no mês. Disponível em estoque = parque total − unidades em reforma. Necessidade extra por falha = unidades em reforma no NS com falhas − unidades em reforma pelo cronograma, somado por componente.',colsM.length);
+
+// ---------------- 4. MENSAL POR COMPONENTE ----------------
+const wmc=wb.addWorksheet('Mensal_Componente',{views:[{state:'frozen',xSplit:4,ySplit:4,showGridLines:false}]});
+const lm=[];res.forEach(r=>r.R.forEach((m,t)=>{const vr=vOu0(r.g.vRef),vn=vOu0(r.g.vNovo);lm.push({cli:r.g.cliente,mod:r.g.modelo,comp:r.g.comp,mes:dMes(m),trocas:r.trocasMes[t],ret:r.retMes[t],foraDet:r.foraDet[t],foraNS:r.foraNS[t],nec:Math.max(0,r.foraNS[t]-r.foraDet[t]),falhas:r.falhasEsp[t],pF:r.pFalha[t],K:r.K,T:r.tot,dispC:r.K-r.foraDet[t],disp:r.tot-r.foraDet[t],dispNS:r.tot-r.foraNS[t],aqC:r.aqCiclo[t],aqS:r.aqSeg[t],vRef:r.trocasMes[t]*vr||null,vAq:(r.aqCiclo[t]+r.aqSeg[t])*vn||null});}));
+const colsMC=[{h:'Cliente',k:'cli',w:20},{h:'Modelo',k:'mod',w:9},{h:'Componente',k:'comp',w:32},{h:'Mês',k:'mes',fmt:'mes',w:9},{h:'Trocas',k:'trocas',fmt:'int',w:8},{h:'Retornos',k:'ret',fmt:'int',w:8},{h:'Em reforma (ciclo)',k:'foraDet',fmt:'int',w:9},{h:'Em reforma c/ falhas (NS)',k:'foraNS',fmt:'int',w:10},{h:'Necessidade extra por falha',k:'nec',fmt:'int',w:10},{h:'Falhas esperadas',k:'falhas',fmt:'dec',w:9},{h:'Prob. de ≥1 falha no mês',k:'pF',fmt:'pct',w:9},{h:'Parque do ciclo',k:'K',fmt:'int',w:8},{h:'Parque total',k:'T',fmt:'int',w:8},{h:'Disponível p/ ciclo (sem segurança)',k:'dispC',fmt:'int',w:11},{h:'Disponível em estoque (ciclo + seg.)',k:'disp',fmt:'int',w:11},{h:'Disponível c/ falhas (NS)',k:'dispNS',fmt:'int',w:10},{h:'Novas unidades p/ ciclo',k:'aqC',fmt:'int',w:9},{h:'Unidades de segurança',k:'aqS',fmt:'int',w:9},{h:'Custo das reformas',k:'vRef',fmt:'rs',w:14},{h:'Investimento no parque',k:'vAq',fmt:'rs',w:14}];
+titulo(wmc,'Visão mensal por componente',subPad,colsMC.length);tabela(wmc,4,colsMC,lm,{filtro:true,hh:48});
+
+// ---------------- 5. ANUAL POR COMPONENTE ----------------
+const wa=wb.addWorksheet('Anual_Componente',{views:[{state:'frozen',xSplit:4,ySplit:4,showGridLines:false}]});
+const la=[];res.forEach(r=>{anos.forEach(a=>{const ts=r.R.map((m,t)=>t).filter(t=>r.R[t].startsWith(a));if(!ts.length)return;const s=k=>ts.reduce((x,t)=>x+r[k][t],0);const sa=r.seg&&r.seg.anos[a];la.push({cli:r.g.cliente,mod:r.g.modelo,comp:r.g.comp,ano:+a,trocas:s('trocasMes'),ret:s('retMes'),cic:(r.anosDet||{})[a]||0,picoNS:sa?sa.pico:null,seg:sa?sa.seg:null,falhas:sa?sa.falhasEsp:null,mesesNec:ts.filter(t=>r.foraNS[t]>r.foraDet[t]).length,aq:s('aqCiclo')+s('aqSeg'),vRef:r.g.vRef>0?s('trocasMes')*r.g.vRef:null,vAq:r.g.vNovo>0?(s('aqCiclo')+s('aqSeg'))*r.g.vNovo:null});});});
+titulo(wa,'Visão anual por componente',subPad,14);
+tabela(wa,4,[{h:'Cliente',k:'cli',w:20},{h:'Modelo',k:'mod',w:9},{h:'Componente',k:'comp',w:32},{h:'Ano',k:'ano',w:7},{h:'Trocas',k:'trocas',fmt:'int',w:8},{h:'Retornos',k:'ret',fmt:'int',w:8},{h:'Pico em reforma (ciclo)',k:'cic',fmt:'int',w:10},{h:'Pico em reforma c/ falhas (NS)',k:'picoNS',fmt:'int',w:11},{h:'Segurança no ano',k:'seg',fmt:'int',w:9},{h:'Falhas esperadas',k:'falhas',fmt:'dec',w:9},{h:'Meses c/ necessidade por falha',k:'mesesNec',fmt:'int',w:10},{h:'Unidades adquiridas no ano',k:'aq',fmt:'int',w:10},{h:'Custo das reformas',k:'vRef',fmt:'rs',w:15},{h:'Investimento no parque',k:'vAq',fmt:'rs',w:15}],la,{filtro:true,hh:48});
+
+// ---------------- 6-9. MATRIZES COMPONENTE × MÊS ----------------
+function matriz(nome,tit,sub,fn,fmt,regra,leg){const wx=wb.addWorksheet(nome,{views:[{state:'frozen',xSplit:3,ySplit:4,showGridLines:false}]});titulo(wx,tit,sub,G.length+4);
+const cols=[{h:'Modelo',k:'mod',w:9},{h:'Componente',k:'comp',w:32},{h:'Total / mín.',k:'tot',fmt,w:9}].concat(G.map(m=>({h:rotMes(m),k:m,fmt,w:6.5})));
+const rows=res.map(r=>{const o={mod:r.g.modelo,comp:r.g.comp};let acc=[];G.forEach(m=>{const t=r.R.indexOf(m);const v=fn(r,t,m);o[m]=v;if(v!=null)acc.push(v);});o.tot=regra==='min'?(acc.length?Math.min(...acc):null):acc.reduce((a,b)=>a+b,0);return o;});
+tabela(wx,4,cols,rows,{filtro:true,hh:30});const ref=wx.getCell(5,4).address+':'+wx.getCell(4+rows.length,3+G.length).address;
+if(regra==='min')wx.addConditionalFormatting({ref,rules:[{type:'cellIs',operator:'lessThan',formulae:['1'],style:{fill:{type:'pattern',pattern:'solid',bgColor:{argb:'FFF2C4C4'}},font:{color:{argb:'FF8A1F1F'},bold:true}}},{type:'colorScale',cfvo:[{type:'num',value:1},{type:'max'}],color:[{argb:'FFFFFFFF'},{argb:'FFBFD6EE'}]}]});
+else wx.addConditionalFormatting({ref,rules:[{type:'colorScale',cfvo:[{type:'num',value:0},{type:'max'}],color:[{argb:'FFFFFFFF'},{argb:regra}]}]});
+nota(wx,rows.length+6,leg,Math.min(G.length+3,30));}
+matriz('Gantt_Trocas','Trocas por mês (cronograma)',subPad,(r,t)=>t<0?null:(r.trocasMes[t]||null),'int','FFB8860B','Quantidade de trocas de cada componente em cada mês, pela DATA USADA NA PROJEÇÃO e repetições a cada vida útil.');
+matriz('Falhas_Mes','Falhas esperadas por mês',subPad,(r,t)=>t<0||!r.seg?null:(r.falhasEsp[t]>=0.005?+r.falhasEsp[t].toFixed(2):null),'dec','FFB03A3A','Média de trocas antecipadas por falha em cada mês, nos cenários simulados. Indica os meses em que vai precisar de componente por falha. Componentes sem Weibull ficam em branco.');
+matriz('Necessidade_Falha','Unidades extras por falha (NS '+nsP+'%)',subPad,(r,t)=>t<0||!r.seg?null:(Math.max(0,r.foraNS[t]-r.foraDet[t])||null),'int','FFB03A3A','Unidades a mais em reforma no mês, no nível de serviço escolhido, por causa de falhas antes da data planejada. É a parte da segurança consumida em cada mês.');
+matriz('Disponivel_Mes','Componentes disponíveis em estoque por mês',subPad,(r,t,m)=>{if(t<0)return m>r.R[r.R.length-1]?r.tot:(m<r.R[0]?r.tot:null);return r.tot-r.foraDet[t];},'int','min','Parque total (ciclo + segurança) menos as unidades em reforma pelo cronograma. Vermelho = mês sem nenhuma unidade sobrando para atender falha ou atraso de reforma. Coluna "Total / mín." mostra o menor estoque do horizonte.');
+
+// ---------------- 10. GRÁFICOS POR COMPONENTE ----------------
+const wg=wb.addWorksheet('Graficos_Componente',{views:[{showGridLines:false}]});titulo(wg,'Gráficos por componente',subPad+' · ordenado por parque total',18);for(let i=1;i<=18;i++)wg.getColumn(i).width=10;
+const ord=res.slice().sort((a,b)=>b.tot-a.tot||a.g.comp.localeCompare(b.g.comp));const GW=720,GH=300;let gr=4;
+for(let i=0;i<ord.length;i++){const x=ord[i];const L=x.R.map(rotMes);
+const b64=grafico({type:'bar',titulo:x.g.modelo+' · '+x.g.comp,sub:'Ciclo '+x.K+' + segurança '+x.S+' = parque '+x.tot+' · '+x.trocas+' trocas · TAT '+x.g.tat+' dias'+(x.seg?' · '+x.seg.total.falhasEsp.toFixed(1).replace('.',',')+' falhas esperadas':' · sem Weibull'),data:{labels:L,datasets:[linha('Parque total',x.R.map(()=>x.tot),COR.ref,{borderDash:[6,4],stepped:false,order:3})].concat(x.seg?[linha('Em reforma c/ falhas (NS)',x.foraNS,COR.falha,{order:2})]:[]).concat([linha('Em reforma (ciclo)',x.foraDet,COR.ciclo,{order:1}),barra('Trocas no mês',x.trocasMes,COR.seg)])},options:{scales:{x:eixoX,y:eixoY('Unidades')}}},GW,GH);
+const col=(i%2)*9;addImg(wb,wg,b64,col,gr,GW,GH);if(i%2===1)gr+=Math.ceil(GH/20)+1;if(i%6===5)await new Promise(r=>setTimeout(r,0));}
+
+// ---------------- 11. TROCAS ----------------
+const wt=wb.addWorksheet('Trocas',{views:[{state:'frozen',ySplit:4,showGridLines:false}]});
+const lt=[];res.forEach(r=>r.jan.forEach(j=>lt.push({cli:r.g.cliente,mod:r.g.modelo,comp:r.g.comp,tag:j.TAG,n:j.N,orig:j.ORIGEM,ini:j.INICIO,h0:Math.round(j.VIDA),dt:j.DATA_TROCA,mes:dMes(mIso(j.DATA_TROCA)),ano:j.DATA_TROCA.getFullYear(),hp:Math.round(j.HOR_PLANEJADO),pv:r.g.vida?j.HOR_PLANEJADO/r.g.vida:null,ret:dMes(mIso(j.RETORNO)),risco:j.RISCO!=null?j.RISCO:null,vRef:r.g.vRef>0?r.g.vRef:null})));
+titulo(wt,'Lista de trocas',subPad,16);
+tabela(wt,4,[{h:'Cliente',k:'cli',w:20},{h:'Modelo',k:'mod',w:9},{h:'Componente',k:'comp',w:32},{h:'TAG',k:'tag',w:10},{h:'Nº da troca',k:'n',fmt:'int',w:7},{h:'Origem da data',k:'orig',w:22},{h:'Início da vida considerado',k:'ini',fmt:'dia',w:11},{h:'Horas no início',k:'h0',fmt:'int',w:9},{h:'Data da troca',k:'dt',fmt:'dia',w:11},{h:'Mês da troca',k:'mes',fmt:'mes',w:9},{h:'Ano',k:'ano',w:7},{h:'Horas na troca (plan.)',k:'hp',fmt:'int',w:10},{h:'% da vida na troca',k:'pv',fmt:'pct',w:9},{h:'Retorno ao estoque',k:'ret',fmt:'mes',w:9},{h:'Risco de falhar antes da data',k:'risco',fmt:'pct',w:10},{h:'Custo da reforma',k:'vRef',fmt:'rs',w:14}],lt,{filtro:true,hh:44});
+
+// ---------------- 12. PREMISSAS ----------------
+const wp=wb.addWorksheet('Premissas',{views:[{showGridLines:false}]});titulo(wp,'Premissas e método',subPad,8);[34,12,36,10,14,13,16,16].forEach((w,i)=>wp.getColumn(i+1).width=w);
+const prem=[['Data do cálculo',I.quando.toLocaleString('pt-BR')],['Filtro',filtroTxt],['Nível de serviço',nsP+'%'],['Simulações (Monte Carlo)',I.nSim],['Fim do horizonte',I.fim.split('-').reverse().join('/')],['Registros no histórico',histData.length],
+['Data da troca','1ª troca = DATA USADA NA PROJEÇÃO. Trocas seguintes a cada Vida (h) ÷ horas operadas por dia, até o fim do horizonte (mesma regra das planilhas de projeção).'],
+['Parque do ciclo','Pico de unidades em reforma ao mesmo tempo: cada troca retira 1 unidade no mês e devolve no mês + TAT (dias ÷ 30, arredondado para cima). Mesmo cálculo do painel.'],
+['Segurança','Simulação Monte Carlo com o Weibull do histórico (mesmo site e modelo; sem ajuste suficiente, todos os sites do modelo). Em cada cenário a troca pode ser antecipada por falha; segurança = pico no NS − pico do ciclo. Mesmo cálculo do painel.'],
+['Início da vida na simulação','1ª troca: data de leitura do horímetro com as horas atuais do componente. Trocas seguintes: data planejada da troca anterior com 0 h.'],
+['Lado LD/LE','LD e LE são componentes separados, com parque próprio. Para o Weibull, o lado é ignorado (o histórico não separa lado).'],
+['Valores','Investimento no parque = unidades × Valor novo. Custo das reformas = trocas × Valor reformado. Componentes sem valor cadastrado ficam fora dos totais em R$.'],
+['Disponível em estoque','Parque total − unidades em reforma no mês (cronograma). "c/ falhas (NS)" usa as unidades em reforma no nível de serviço.'],
+['Retorno ao estoque','Igual ao painel: data da troca + TAT em meses pelo calendário. Troca no dia 29 a 31 pode voltar 1 mês depois quando o mês de retorno é mais curto.']];
+let rp=4;prem.forEach(p=>{const a=wp.getCell(rp,1),b=wp.getCell(rp,2);wp.mergeCells(rp,2,rp,8);a.value=p[0];b.value=p[1];a.font=fonte({bold:true});b.font=fonte();b.alignment={wrapText:true,vertical:'top'};a.alignment={vertical:'top'};a.border=BORDA;b.border=BORDA;wp.getRow(rp).height=String(p[1]).length>110?30:16;rp++;});
+rp++;subTit(wp,rp,'TAT e custos usados por componente',8);rp++;
+tabela(wp,rp,[{h:'Cliente',k:'cli',w:34},{h:'Modelo',k:'mod'},{h:'Componente',k:'comp'},{h:'TAT (dias)',k:'tat',fmt:'int'},{h:'Origem do TAT',k:'tatF'},{h:'N/P',k:'np'},{h:'Valor novo',k:'vNovo',fmt:'rs'},{h:'Valor reformado',k:'vRef',fmt:'rs'}],porComp,{semLarg:true});
+const nome='Parque_Forecast_'+(I.mod==='T'?'Todos':I.mod.replace(/\W+/g,''))+'_'+new Date().toISOString().slice(0,10)+'.xlsx';
+const buf=await wb.xlsx.writeBuffer();const blob=new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=nome;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},2000);}
 </script>
 </body>
 </html>
